@@ -1,5 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { Check, Copy, Download, Globe, Linkedin, Mail, MapPin, Phone, Send } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  Globe,
+  Linkedin,
+  Loader2,
+  Mail,
+  MapPin,
+  Phone,
+  Send,
+} from 'lucide-react';
 import { usePortfolioContent } from '../context/PortfolioContentContext';
 import { Monogram } from '../components/Monogram';
 import { EditorialReveal, SectionHeader } from '../components/EditorialPrimitives';
@@ -10,6 +21,7 @@ interface FormState {
   email: string;
   subject: string;
   message: string;
+  honeypot: string;
 }
 
 export function ContactSection() {
@@ -20,8 +32,11 @@ export function ContactSection() {
     email: '',
     subject: '',
     message: '',
+    honeypot: '',
   });
   const [error, setError] = useState('');
+  const [fallbackMailto, setFallbackMailto] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
@@ -35,36 +50,96 @@ export function ContactSection() {
     }
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
+    setFallbackMailto(null);
 
-    if (!form.name.trim() || !form.email.trim() || !form.message.trim()) {
+    if (form.honeypot.trim()) {
+      // Silently ignore automated spam submissions
+      setSubmitted(true);
+      return;
+    }
+
+    const name = form.name.trim();
+    const senderEmail = form.email.trim();
+    const message = form.message.trim();
+
+    if (!name || !senderEmail || !message) {
       setError('Please complete your name, email address and message.');
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(form.email.trim())) {
+    if (!emailRegex.test(senderEmail)) {
       setError('Please enter a valid email address.');
       return;
     }
 
+    const recipient = profile.email.trim() || 'salunkhevaishnavi2001@gmail.com';
     const subjectText = form.subject.trim()
       ? form.subject.trim()
-      : `Inquiry from ${form.name.trim()} via portfolio`;
-    const bodyText = `Name: ${form.name.trim()}\nEmail: ${form.email.trim()}\n\n${form.message.trim()}`;
-
-    const mailtoUrl = `mailto:${profile.email}?subject=${encodeURIComponent(
+      : `Portfolio inquiry from ${name}`;
+    const bodyText = `Name: ${name}\nEmail: ${senderEmail}\n\n${message}`;
+    const mailtoUrl = `mailto:${recipient}?subject=${encodeURIComponent(
       subjectText
     )}&body=${encodeURIComponent(bodyText)}`;
 
-    // Trigger user's default mail client seamlessly without popups/alerts
-    const anchor = document.createElement('a');
-    anchor.href = mailtoUrl;
-    anchor.click();
+    setSending(true);
+    try {
+      const formData = new FormData();
+      formData.append('name', name);
+      formData.append('email', senderEmail);
+      formData.append('subject', subjectText);
+      formData.append('message', message);
+      formData.append('_subject', subjectText);
+      formData.append('_replyto', senderEmail);
+      formData.append('_template', 'table');
+      formData.append('_captcha', 'false');
 
-    setSubmitted(true);
+      const response = await fetch(`https://formsubmit.co/ajax/${recipient}`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+        },
+        body: formData,
+      });
+
+      const data = (await response.json().catch(() => null)) as {
+        success?: string | boolean;
+        message?: string;
+      } | null;
+
+      const serverMsg = typeof data?.message === 'string' ? data.message : '';
+      const needsActivation = /activat/i.test(serverMsg);
+
+      if (needsActivation) {
+        setError(
+          `One-time setup: FormSubmit just sent an activation link to ${recipient}. Please open it (check Spam/Promotions too) and click "Activate Form" — then try sending again.`
+        );
+        setFallbackMailto(mailtoUrl);
+        return;
+      }
+
+      if (!response.ok || data?.success === 'false' || data?.success === false) {
+        setError(
+          serverMsg
+            ? `Email service message: ${serverMsg}`
+            : 'Could not deliver the message automatically right now.'
+        );
+        setFallbackMailto(mailtoUrl);
+        return;
+      }
+
+      setSubmitted(true);
+    } catch {
+      setError(
+        'Could not reach the email service from this browser or preview window. You can send directly using your email app below.'
+      );
+      setFallbackMailto(mailtoUrl);
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -178,25 +253,27 @@ export function ContactSection() {
                 Send a Note
               </h3>
               <p className="mt-2 text-[14px] text-[#B7A99B]">
-                Complete the message below to open a pre-filled draft directly to my inbox.
+                Messages are sent directly to{' '}
+                <span className="text-[#E6DDD1]">{profile.email}</span>.
               </p>
 
               {submitted ? (
                 <div className="mt-8 py-10 border-t border-b border-[#C5A46D]/25 space-y-5">
                   <p className="font-serif text-[28px] text-[#DFC89D]">
-                    Thank you for reaching out.
+                    Thank you — your message has been sent.
                   </p>
                   <p className="text-[14.5px] leading-[1.7] text-[#E6DDD1]">
-                    Your email draft has been prepared for{' '}
-                    <span className="text-[#F7F1E9] font-medium">{profile.email}</span>. If your
-                    mail client did not open automatically, you can copy my address on the left and
-                    send your message directly.
+                    Your inquiry has been delivered to{' '}
+                    <span className="text-[#F7F1E9] font-medium">{profile.email}</span>. I will
+                    get back to you soon.
                   </p>
                   <button
                     type="button"
                     onClick={() => {
                       setSubmitted(false);
-                      setForm({ name: '', email: '', subject: '', message: '' });
+                      setError('');
+                      setFallbackMailto(null);
+                      setForm({ name: '', email: '', subject: '', message: '', honeypot: '' });
                     }}
                     className="inline-flex items-center px-5 py-2.5 border border-[#C5A46D]/50 text-[12px] tracking-[0.14em] uppercase text-[#F7F1E9] hover:border-[#DFC89D] hover:text-[#DFC89D] transition-colors cursor-pointer"
                   >
@@ -205,6 +282,17 @@ export function ContactSection() {
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="mt-8 space-y-6" noValidate>
+                  {/* Hidden anti-spam honeypot */}
+                  <input
+                    type="text"
+                    name="_honey"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={form.honeypot}
+                    onChange={(e) => setForm((f) => ({ ...f, honeypot: e.target.value }))}
+                    className="hidden"
+                    aria-hidden="true"
+                  />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                     <div>
                       <label
@@ -278,18 +366,36 @@ export function ContactSection() {
                   </div>
 
                   {error && (
-                    <p role="alert" className="text-[13px] text-[#F5C5B8]">
-                      {error}
-                    </p>
+                    <div role="alert" className="text-[13px] text-[#F5C5B8] space-y-2">
+                      <p>{error}</p>
+                      {fallbackMailto && (
+                        <a
+                          href={fallbackMailto}
+                          className="inline-block underline text-[#DFC89D] hover:text-[#F7F1E9] text-[12px] uppercase tracking-[0.12em]"
+                        >
+                          Open in Email App Instead
+                        </a>
+                      )}
+                    </div>
                   )}
 
                   <div className="pt-2">
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-2.5 px-8 py-3.5 bg-[#C5A46D] text-[#291923] text-[12px] font-semibold tracking-[0.14em] uppercase hover:bg-[#DFC89D] transition-colors cursor-pointer"
+                      disabled={sending}
+                      className="inline-flex items-center gap-2.5 px-8 py-3.5 bg-[#C5A46D] text-[#291923] text-[12px] font-semibold tracking-[0.14em] uppercase hover:bg-[#DFC89D] disabled:opacity-65 disabled:cursor-not-allowed transition-colors cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Prepare Email</span>
+                      {sending ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          <span>Sending...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Send Inquiry</span>
+                        </>
+                      )}
                     </button>
                   </div>
                 </form>

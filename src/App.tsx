@@ -9,7 +9,6 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { CustomCursor } from './components/CustomCursor';
 import { Navbar } from './components/Navbar';
-import { ContentEditorDrawer } from './components/ContentEditorDrawer';
 import { PortfolioContentProvider } from './context/PortfolioContentContext';
 import { HeroSection } from './sections/HeroSection';
 import { IdentityPhilosophySection } from './sections/IdentityPhilosophySection';
@@ -67,8 +66,6 @@ export default function App() {
             <CapabilitiesCredentialsSection />
             <ContactSection />
           </main>
-
-          <ContentEditorDrawer />
         </div>
       </PortfolioContentProvider>
     </MotionConfig>
